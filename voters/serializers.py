@@ -8,6 +8,6 @@ class VoterCreateSerializer(serializers.ModelSerializer):
         read_only_fields = ("has_voted",)
 
     def validate_age(self, value):
-        if value < 18:
-            raise serializers.ValidationError("invalid age: must be 18 or older")
+        if value is not None and value < 18:
+            raise serializers.ValidationError(f"invalid age: {value}, must be 18 or older")
         return value

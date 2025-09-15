@@ -10,3 +10,12 @@ class Voter(models.Model):
 
     def __str__(self):
         return f"{self.name} - {self.voter_id}"
+class Candidate(models.Model):
+    candidate_id = models.IntegerField(primary_key=True)
+    name = models.CharField(max_length=255)
+    party = models.CharField(max_length=255)
+
+class Vote(models.Model):
+    voter = models.OneToOneField('Voter', on_delete=models.CASCADE)  # prevent duplicate voting
+    candidate = models.ForeignKey('Candidate', on_delete=models.CASCADE)
+    timestamp = models.DateTimeField(auto_now_add=True)

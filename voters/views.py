@@ -33,9 +33,36 @@ class GetVoterView(APIView):
         try:
             voter = Voter.objects.get(pk=voter_id)
             data = VoterCreateSerializer(voter).data
-            return Response(data, status=222)  # "222 Found"
+            return Response(data, status=222)  # 222 Found
+        except Voter.DoesNotExist:
+            return Response({"message": f"Voter with id: {voter_id} was not found"}, status=417)
+
+    def put(self, request, voter_id: int):
+        try:
+            voter = Voter.objects.get(pk=voter_id)
+        except Voter.DoesNotExist:
+            return Response({"message": f"Voter with id: {voter_id} was not found"}, status=417)
+
+        serializer = VoterCreateSerializer(voter, data=request.data, partial=True)
+        if serializer.is_valid():
+            voter = serializer.save()
+            return Response(VoterCreateSerializer(voter).data, status=224)  # 224 Updated
+
+        # flatten to exact message format when it's only age error
+        errs = serializer.errors
+        if "age" in errs and errs["age"]:
+            return Response({"message": errs["age"][0]}, status=422)
+        return Response({"message": errs}, status=422)
+    def delete(self, request, voter_id: int):
+        try:
+            voter = Voter.objects.get(pk=voter_id)
+            voter.delete()
+            return Response(
+                {"message": f"Voter with id: {voter_id} deleted successfully"},
+                status=225
+            )
         except Voter.DoesNotExist:
             return Response(
                 {"message": f"Voter with id: {voter_id} was not found"},
-                status=417,  # "417 Expectation Failed"
+                status=417
             )

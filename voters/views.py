@@ -10,13 +10,53 @@ from datetime import datetime, timezone
 import uuid, random
 
 
+def _flat_message_from_errors(errors, request=None):
+    """
+    Return a single human-readable message string from DRF serializer.errors.
+    Special-cases common 'already exists' patterns for voter_id/candidate_id.
+    """
+    # Helper to extract first leaf message
+    def first_msg(err):
+        if isinstance(err, dict):
+            for v in err.values():
+                m = first_msg(v)
+                if m:
+                    return m
+        elif isinstance(err, list) and err:
+            return str(err[0])
+        elif err:
+            return str(err)
+        return None
+
+    # Special cases for nicer messages
+    if isinstance(errors, dict):
+        # voter_id duplicate (validation-time)
+        if "voter_id" in errors:
+            msgs = errors.get("voter_id") or []
+            if any("exist" in str(m).lower() for m in (msgs if isinstance(msgs, list) else [msgs])):
+                vid = request.data.get("voter_id") if request is not None else None
+                if vid is not None:
+                    return f"voter with id: {vid} already exists"
+        # candidate_id duplicate (validation-time)
+        if "candidate_id" in errors:
+            msgs = errors.get("candidate_id") or []
+            if any("exist" in str(m).lower() for m in (msgs if isinstance(msgs, list) else [msgs])):
+                cid = request.data.get("candidate_id") if request is not None else None
+                if cid is not None:
+                    return f"candidate with id: {cid} already exists"
+
+    return first_msg(errors) or "validation error"
+
+
 # GET /api/voters  (list all)
 # POST /api/voters (create)
 class VotersView(APIView):
     def get(self, request):
         voters = Voter.objects.all()
         data = VoterCreateSerializer(voters, many=True).data
-        return Response({"voters": data}, status=223)  # 223 Listed
+        resp = Response({"voters": data}, status=223)  # 223 Listed
+        resp.reason_phrase = "Listed"
+        return resp
 
     def post(self, request):
         serializer = VoterCreateSerializer(data=request.data)
@@ -24,7 +64,9 @@ class VotersView(APIView):
             try:
                 voter = serializer.save()
                 out = VoterCreateSerializer(voter).data
-                return Response(out, status=218)  # 218 Created
+                resp = Response(out, status=218)  # 218 Created
+                resp.reason_phrase = "Created"
+                return resp
             except IntegrityError:
                 voter_id = request.data.get("voter_id")
                 return Response(
@@ -32,13 +74,17 @@ class VotersView(APIView):
                     status=status.HTTP_409_CONFLICT,
                 )
 
-        return Response({"message": serializer.errors}, status=422)
+        return Response({"message": _flat_message_from_errors(serializer.errors, request)}, status=422)
+
+
 class GetVoterView(APIView):
     def get(self, request, voter_id: int):
         try:
             voter = Voter.objects.get(pk=voter_id)
             data = VoterCreateSerializer(voter).data
-            return Response(data, status=222)  # 222 Found
+            resp = Response(data, status=222)  # 222 Found
+            resp.reason_phrase = "Found"
+            return resp
         except Voter.DoesNotExist:
             return Response({"message": f"Voter with id: {voter_id} was not found"}, status=417)
 
@@ -51,13 +97,12 @@ class GetVoterView(APIView):
         serializer = VoterCreateSerializer(voter, data=request.data, partial=True)
         if serializer.is_valid():
             voter = serializer.save()
-            return Response(VoterCreateSerializer(voter).data, status=224)  # 224 Updated
+            resp = Response(VoterCreateSerializer(voter).data, status=224)  # 224 Updated
+            resp.reason_phrase = "Updated"
+            return resp
 
-        # flatten to exact message format when it's only age error
-        errs = serializer.errors
-        if "age" in errs and errs["age"]:
-            return Response({"message": errs["age"][0]}, status=422)
-        return Response({"message": errs}, status=422)
+        return Response({"message": _flat_message_from_errors(serializer.errors, request)}, status=422)
+
     def delete(self, request, voter_id: int):
         try:
             voter = Voter.objects.get(pk=voter_id)
@@ -71,17 +116,21 @@ class GetVoterView(APIView):
                 {"message": f"Voter with id: {voter_id} was not found"},
                 status=417
             )
+
+
 class CandidatesView(APIView):
     def post(self, request):
         ser = CandidateSerializer(data=request.data)
         if ser.is_valid():
             try:
                 cand = ser.save()
-                return Response(CandidateSerializer(cand).data, status=226)  # 226 Registered
+                resp = Response(CandidateSerializer(cand).data, status=226)  # 226 Registered
+                resp.reason_phrase = "Registered"
+                return resp
             except IntegrityError:
                 cid = request.data.get("candidate_id")
                 return Response({"message": f"candidate with id: {cid} already exists"}, status=409)
-        return Response({"message": ser.errors}, status=422)
+        return Response({"message": _flat_message_from_errors(ser.errors, request)}, status=422)
 
     # Q7/Q10: GET /api/candidates[?party=...]
     def get(self, request):
@@ -92,15 +141,17 @@ class CandidatesView(APIView):
             qs = qs.filter(party=party)
             status_code = 230  # Filtered
         data = CandidateSerializer(qs, many=True).data
-        return Response({"candidates": data}, status=status_code)
+        resp = Response({"candidates": data}, status=status_code)
+        resp.reason_phrase = "Listed" if status_code == 227 else "Filtered"
+        return resp
         
+
 # Q8: POST /api/votes
 class CastVoteView(APIView):
     def post(self, request):
         ser = VoteCreateSerializer(data=request.data)
         if not ser.is_valid():
-            # message already shaped by serializer
-            return Response(ser.errors, status=422)
+            return Response({"message": _flat_message_from_errors(ser.errors, request)}, status=422)
         voter = ser.validated_data["voter_obj"]
         candidate = ser.validated_data["candidate_obj"]
         try:
@@ -108,7 +159,7 @@ class CastVoteView(APIView):
         except IntegrityError:
             return Response({"message": f"Voter with id: {voter.pk} has already voted"}, status=409)
 
-        return Response(
+        resp = Response(
             {
                 "vote_id": vote.id,
                 "voter_id": voter.pk,
@@ -117,6 +168,9 @@ class CastVoteView(APIView):
             },
             status=228,  # 228 Voted
         )
+        resp.reason_phrase = "Voted"
+        return resp
+
 
 # Q9: GET /api/candidates/{candidate_id}/votes
 class CandidateVotesView(APIView):
@@ -126,7 +180,10 @@ class CandidateVotesView(APIView):
         except Candidate.DoesNotExist:
             return Response({"message": f"Candidate with id: {candidate_id} was not found"}, status=417)
         count = Vote.objects.filter(candidate_id=candidate_id).count()
-        return Response({"candidate_id": candidate_id, "votes": count}, status=229)  # 229 Counted
+        resp = Response({"candidate_id": candidate_id, "votes": count}, status=229)  # 229 Counted
+        resp.reason_phrase = "Counted"
+        return resp
+
 
 class ResultsView(APIView):
     def get(self, request):
@@ -147,6 +204,7 @@ class ResultsView(APIView):
             })
         return Response({"results": results}, status=231)
 
+
 # Q12: GET /api/results/winner  -> 232 Winner (handles ties)
 class WinnerView(APIView):
     def get(self, request):
@@ -161,6 +219,7 @@ class WinnerView(APIView):
         for c in Candidate.objects.filter(pk__in=max_ids):
             winners.append({"candidate_id": c.pk, "name": c.name, "votes": max_votes})
         return Response({"winners": winners}, status=232)
+
 
 # Q13: GET /api/votes/timeline?candidate_id={id}  -> 233 Timeline
 class VoteTimelineView(APIView):
@@ -177,13 +236,14 @@ class VoteTimelineView(APIView):
         timeline = [{"vote_id": v["id"], "timestamp": v["timestamp"].strftime("%Y-%m-%dT%H:%M:%SZ")} for v in votes]
         return Response({"candidate_id": cid, "timeline": timeline}, status=233)
 
+
 # Q14: POST /api/votes/weighted  -> 234 Weighted
 class WeightedVoteView(APIView):
     def post(self, request):
         # reuse existence + duplicate checks from VoteCreateSerializer
         base = VoteCreateSerializer(data=request.data)
         if not base.is_valid():
-            return Response(base.errors, status=422)
+            return Response({"message": _flat_message_from_errors(base.errors, request)}, status=422)
         weight = request.data.get("weight", 1)
         try:
             weight = int(weight)
@@ -209,6 +269,7 @@ class WeightedVoteView(APIView):
             },
             status=234,
         )
+
 
 # Q15: GET /api/votes/range?candidate_id={id}&from={t1}&to={t2}  -> 235 Range
 class VoteRangeView(APIView):
@@ -241,6 +302,8 @@ class VoteRangeView(APIView):
              "votes_gained": count},
             status=235
         )
+
+
 # Q16: POST /api/ballots/encrypted  -> 236 Encrypted (or 425 Too Early on bad proof)
 class EncryptedBallotView(APIView):
     """

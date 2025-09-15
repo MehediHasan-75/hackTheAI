@@ -18,4 +18,5 @@ class Candidate(models.Model):
 class Vote(models.Model):
     voter = models.OneToOneField('Voter', on_delete=models.CASCADE)  # prevent duplicate voting
     candidate = models.ForeignKey('Candidate', on_delete=models.CASCADE)
+    weight = models.PositiveIntegerField(default=1)                    # NEW: for weighted votes (Q14)
     timestamp = models.DateTimeField(auto_now_add=True)

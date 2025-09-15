@@ -1,0 +1,98 @@
+# --- Python ---
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+*.pyd
+*.pyo
+.python-version
+pip-wheel-metadata/
+
+# --- Virtual environments ---
+.venv/
+venv/
+env/
+ENV/
+
+# --- Packaging / build ---
+build/
+dist/
+downloads/
+eggs/
+.eggs/
+wheels/
+share/python-wheels/
+*.egg-info/
+*.egg
+MANIFEST
+
+# --- Tests / coverage ---
+htmlcov/
+.tox/
+.nox/
+.coverage
+.coverage.*
+.cache
+nosetests.xml
+coverage.xml
+*.cover
+*.py,cover
+.hypothesis/
+.pytest_cache/
+pytest-debug.log
+
+# --- Django ---
+*.log
+local_settings.py
+db.sqlite3
+db.sqlite3-journal
+
+# Collected static & user uploads (adjust to your dirs)
+staticfiles/
+static_root/
+collectstatic/
+media/
+
+# If you generate extra temporary files for runserver, etc.
+*.pid
+
+# --- Environment variables ---
+.env
+.env.*
+!.env.example
+
+# --- Type checkers / linters ---
+.mypy_cache/
+.dmypy.json
+dmypy.json
+.pytype/
+.pyre/
+.pyright/
+ruff_cache/
+
+# --- Editors / IDEs ---
+.vscode/
+.idea/
+*.sublime-project
+*.sublime-workspace
+
+# --- OS junk ---
+.DS_Store
+Thumbs.db
+
+# --- Task queues / schedulers ---
+celerybeat-schedule
+celerybeat.pid
+
+# --- Docker (optional) ---
+docker-compose.override.yml
+
+# --- Node (if present in your repo) ---
+node_modules/
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+.pnpm-debug.log*
+
+# --- Misc ---
+__pypackages__/

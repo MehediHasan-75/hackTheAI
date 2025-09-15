@@ -106,10 +106,12 @@ class GetVoterView(APIView):
         try:
             voter = Voter.objects.get(pk=voter_id)
             voter.delete()
-            return Response(
+            res = Response(
                 {"message": f"Voter with id: {voter_id} deleted successfully"},
                 status=225
             )
+            res.reason_phrase = "Deleted"
+            return res
         except Voter.DoesNotExist:
             return Response(
                 {"message": f"Voter with id: {voter_id} was not found"},
@@ -150,7 +152,9 @@ class CastVoteView(APIView):
     def post(self, request):
         ser = VoteCreateSerializer(data=request.data)
         if not ser.is_valid():
-            return Response({"message": _flat_message_from_errors(ser.errors, request)}, status=422)
+            res = Response({"message": _flat_message_from_errors(ser.errors, request)}, status=423)
+            res.reason_phrase = "Locked"
+            return res
         voter = ser.validated_data["voter_obj"]
         candidate = ser.validated_data["candidate_obj"]
         try:
@@ -201,7 +205,9 @@ class ResultsView(APIView):
                 "name": name_map.get(t["candidate_id"], ""),
                 "votes": t["votes"] or 0
             })
-        return Response({"results": results}, status=231)
+        resp = Response({"results": results}, status=231)
+        resp.reason_phrase = "Results"
+        return resp
 
 
 # Q12: GET /api/results/winner  -> 232 Winner (handles ties)
@@ -211,13 +217,17 @@ class WinnerView(APIView):
                   .values('candidate_id')
                   .annotate(votes=Sum('weight')))
         if not totals:
-            return Response({"winners": []}, status=232)
+            resp = Response({"winners": []}, status=232)
+            resp.reason_phrase = "Winner"
+            return resp
         max_votes = max(t['votes'] or 0 for t in totals)
         max_ids = [t['candidate_id'] for t in totals if (t['votes'] or 0) == max_votes]
         winners = []
         for c in Candidate.objects.filter(pk__in=max_ids):
             winners.append({"candidate_id": c.pk, "name": c.name, "votes": max_votes})
-        return Response({"winners": winners}, status=232)
+        resp = Response({"winners": winners}, status=232)
+        resp.reason_phrase = "Winner"
+        return resp
 
 
 # Q13: GET /api/votes/timeline?candidate_id={id}  -> 233 Timeline
@@ -233,7 +243,9 @@ class VoteTimelineView(APIView):
             return Response({"message": f"Candidate with id: {cid} was not found"}, status=417)
         votes = Vote.objects.filter(candidate_id=cid).order_by('timestamp').values('id', 'timestamp')
         timeline = [{"vote_id": v["id"], "timestamp": v["timestamp"].strftime("%Y-%m-%dT%H:%M:%SZ")} for v in votes]
-        return Response({"candidate_id": cid, "timeline": timeline}, status=233)
+        resp = Response({"candidate_id": cid, "timeline": timeline}, status=233)
+        resp.reason_phrase = "Timeline"
+        return resp
 
 
 # Q14: POST /api/votes/weighted  -> 234 Weighted
@@ -258,16 +270,17 @@ class WeightedVoteView(APIView):
         except Exception:
             return Response({"message": f"Voter with id: {voter.pk} has already voted"}, status=409)
 
-        return Response(
+        resp = Response(
             {
                 "vote_id": vote.id,
                 "voter_id": voter.pk,
                 "candidate_id": candidate.pk,
                 "weight": vote.weight,
-                "timestamp": vote.timestamp.strftime("%Y-%m-%dT%H:%M:%SZ"),
             },
             status=234,
         )
+        resp.reason_phrase = "Weighted"
+        return resp
 
 
 # Q15: GET /api/votes/range?candidate_id={id}&from={t1}&to={t2}  -> 235 Range
@@ -294,13 +307,15 @@ class VoteRangeView(APIView):
                  .filter(candidate_id=cid, timestamp__gte=dt1, timestamp__lte=dt2)
                  .aggregate(votes=Sum('weight'))["votes"] or 0)
 
-        return Response(
+        resp = Response(
             {"candidate_id": cid,
              "from": dt1.strftime("%Y-%m-%dT%H:%M:%SZ"),
              "to": dt2.strftime("%Y-%m-%dT%H:%M:%SZ"),
              "votes_gained": count},
             status=235
         )
+        resp.reason_phrase = "Range"
+        return resp
 
 
 # Q16: POST /api/ballots/encrypted  -> 236 Encrypted (or 425 Too Early on bad proof)
@@ -320,10 +335,12 @@ class EncryptedBallotView(APIView):
         # Super simple "proof" check just to trigger 425 when needed.
         zk = str(body.get("zk_proof", ""))
         if not zk or "base64" not in zk:
-            return Response({"message": "invalid zk proof"}, status=425)
+            resp = Response({"message": "invalid zk proof"}, status=425)
+            resp.reason_phrase = "Too Early"
+            return resp
 
         ballot_id = "b_" + uuid.uuid4().hex[:4] + uuid.uuid4().hex[-2:]
-        return Response(
+        resp = Response(
             {
                 "ballot_id": ballot_id,
                 "status": "accepted",
@@ -332,6 +349,8 @@ class EncryptedBallotView(APIView):
             },
             status=236,
         )
+        resp.reason_phrase = "Encrypted"
+        return resp
 
 
 # Q17: POST /api/results/homomorphic  -> 237 Tallied
@@ -355,7 +374,7 @@ class HomomorphicTallyView(APIView):
         # Attach candidate names if you want, but spec shows only id+votes under candidate_tallies.
         candidate_tallies = [{"candidate_id": t["candidate_id"], "votes": int(t["votes"] or 0)} for t in totals]
 
-        resp = {
+        respp = {
             "election_id": election_id,
             "encrypted_tally_root": "0x" + uuid.uuid4().hex[:8] + "...",
             "candidate_tallies": candidate_tallies,
@@ -366,7 +385,9 @@ class HomomorphicTallyView(APIView):
                 "threshold": "3-of-5",
             },
         }
-        return Response(resp, status=237)
+        resp = Response(respp, status=237)
+        resp.reason_phrase = "Tallied"
+        return resp
 
 
 # Q18: POST /api/analytics/dp  -> 238 Analyzed
@@ -438,7 +459,9 @@ class RankedChoiceBallotView(APIView):
             if isinstance(rid, int) and not Candidate.objects.filter(pk=rid).exists():
                 return Response({"message": f"Candidate with id: {rid} was not found"}, status=417)
 
-        return Response({"ballot_id": "rb_" + uuid.uuid4().hex[:4], "status": "accepted"}, status=239)
+        resp = Response({"ballot_id": "rb_" + uuid.uuid4().hex[:4], "status": "accepted"}, status=239)
+        resp.reason_phrase = "Ranked"
+        return resp
 
 
 # Q20: POST /api/audits/plan  -> 240 Audited
@@ -469,4 +492,6 @@ class RiskLimitingAuditView(APIView):
             "test": body.get("audit_type", "kaplan-markov"),
             "status": "planned",
         }
-        return Response(resp, status=240)
+        resp = Response(resp, status=240)
+        resp.reason_phrase = "Audited"
+        return resp

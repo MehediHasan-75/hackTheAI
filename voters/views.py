@@ -54,6 +54,8 @@ class VotersView(APIView):
     def get(self, request):
         voters = Voter.objects.all()
         data = VoterCreateSerializer(voters, many=True).data
+        for item in data:
+            item.pop("has_voted", None)
         resp = Response({"voters": data}, status=223)  # 223 Listed
         resp.reason_phrase = "Listed"
         return resp
@@ -69,12 +71,9 @@ class VotersView(APIView):
                 return resp
             except IntegrityError:
                 voter_id = request.data.get("voter_id")
-                return Response(
-                    {"message": f"voter with id: {voter_id} already exists"},
-                    status=status.HTTP_409_CONFLICT,
-                )
+                return Response({"message": _flat_message_from_errors(serializer.errors, request)}, status=status.HTTP_409_CONFLICT)
 
-        return Response({"message": _flat_message_from_errors(serializer.errors, request)}, status=422)
+        return Response({"message": _flat_message_from_errors(serializer.errors, request)}, status=status.HTTP_409_CONFLICT)
 
 
 class GetVoterView(APIView):

@@ -2,8 +2,8 @@ from rest_framework.views import APIView
 from rest_framework.response import Response
 from rest_framework import status
 from django.db import IntegrityError
-from .serializers import VoterCreateSerializer
-from .models import Voter
+from .serializers import CandidateSerializer, VoteCreateSerializer, VoterCreateSerializer
+from .models import Candidate, Vote, Voter
 
 
 # GET /api/voters  (list all)
@@ -66,3 +66,59 @@ class GetVoterView(APIView):
                 {"message": f"Voter with id: {voter_id} was not found"},
                 status=417
             )
+class CandidatesView(APIView):
+    def post(self, request):
+        ser = CandidateSerializer(data=request.data)
+        if ser.is_valid():
+            try:
+                cand = ser.save()
+                return Response(CandidateSerializer(cand).data, status=226)  # 226 Registered
+            except IntegrityError:
+                cid = request.data.get("candidate_id")
+                return Response({"message": f"candidate with id: {cid} already exists"}, status=409)
+        return Response({"message": ser.errors}, status=422)
+
+    # Q7/Q10: GET /api/candidates[?party=...]
+    def get(self, request):
+        party = request.query_params.get("party")
+        qs = Candidate.objects.all()
+        status_code = 227  # Listed
+        if party:
+            qs = qs.filter(party=party)
+            status_code = 230  # Filtered
+        data = CandidateSerializer(qs, many=True).data
+        return Response({"candidates": data}, status=status_code)
+        
+# Q8: POST /api/votes
+class CastVoteView(APIView):
+    def post(self, request):
+        ser = VoteCreateSerializer(data=request.data)
+        if not ser.is_valid():
+            # message already shaped by serializer
+            return Response(ser.errors, status=422)
+        voter = ser.validated_data["voter_obj"]
+        candidate = ser.validated_data["candidate_obj"]
+        try:
+            vote = Vote.objects.create(voter=voter, candidate=candidate)
+        except IntegrityError:
+            return Response({"message": f"Voter with id: {voter.pk} has already voted"}, status=409)
+
+        return Response(
+            {
+                "vote_id": vote.id,
+                "voter_id": voter.pk,
+                "candidate_id": candidate.pk,
+                "timestamp": vote.timestamp.strftime("%Y-%m-%dT%H:%M:%SZ"),
+            },
+            status=228,  # 228 Voted
+        )
+
+# Q9: GET /api/candidates/{candidate_id}/votes
+class CandidateVotesView(APIView):
+    def get(self, request, candidate_id: int):
+        try:
+            Candidate.objects.get(pk=candidate_id)
+        except Candidate.DoesNotExist:
+            return Response({"message": f"Candidate with id: {candidate_id} was not found"}, status=417)
+        count = Vote.objects.filter(candidate_id=candidate_id).count()
+        return Response({"candidate_id": candidate_id, "votes": count}, status=229)  # 229 Counted
